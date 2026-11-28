@@ -268,17 +268,18 @@ public final class InventorySnapshotTest {
     }
 
     private static void testAe2() {
-        var job = new Ae2Snapshot.Job("j1", item(1), "64", "running", 1000L, null);
-        var done = new Ae2Snapshot.Job("j2", item(1), "1,024", "finished", null, 2000L);
-        var busy = new Ae2Snapshot.Cpu(2, "Main", 65536, 4, item(1), "64", 0.25, 90_000);
-        var idle = new Ae2Snapshot.Cpu(1, "", 1024, 0, null, null, 0, 0);
         var detail = new Ae2Snapshot.Detail(90_000, 48, 64, false,
                 List.of(new Ae2Snapshot.Entry(item(1), "", "8", "40")));
+        var job = new Ae2Snapshot.Job("j1", item(1), "64", "running", 1000L, null, 0.5, null);
+        var done = new Ae2Snapshot.Job("j2", item(1), "1,024", "finished", null, 2000L, null, null);
+        var busy = new Ae2Snapshot.Cpu(2, "Main", 65536, 4, item(1), "64", 0.25, 90_000);
+        var idle = new Ae2Snapshot.Cpu(1, "", 1024, 0, null, null, 0, 0);
         var snapshot = new Ae2Snapshot(List.of(job, done), new Ae2Snapshot.Cpus(5000, true, 2, List.of(idle, busy), detail));
         String stone = item(1).toJson();
         check(snapshot.toJson().equals("{\"jobs\":[{\"id\":\"j1\",\"item\":" + stone + ",\"amount\":\"64\",\"state\":"
-                + "\"running\",\"startedAt\":1000,\"endedAt\":null},{\"id\":\"j2\",\"item\":" + stone + ",\"amount\":"
-                + "\"1,024\",\"state\":\"finished\",\"startedAt\":null,\"endedAt\":2000}],\"cpus\":{\"seenAt\":5000,"
+                + "\"running\",\"startedAt\":1000,\"endedAt\":null,\"progress\":0.5,\"detail\":null},{\"id\":\"j2\",\"item\":" + stone
+                + ",\"amount\":\"1,024\",\"state\":\"finished\",\"startedAt\":null,\"endedAt\":2000,\"progress\":null,\"detail\":null}],"
+                + "\"cpus\":{\"seenAt\":5000,"
                 + "\"open\":true,\"selected\":2,\"list\":[{\"serial\":1,\"name\":\"\",\"storage\":1024,\"coProcessors\":0,"
                 + "\"job\":null,\"amount\":null,\"progress\":0.0,\"elapsedMillis\":0},{\"serial\":2,\"name\":\"Main\","
                 + "\"storage\":65536,\"coProcessors\":4,\"job\":" + stone + ",\"amount\":\"64\",\"progress\":0.25,"
@@ -286,10 +287,17 @@ public final class InventorySnapshotTest {
                 + "\"suspended\":false,\"entries\":[{\"item\":" + stone + ",\"stored\":\"\",\"active\":\"8\","
                 + "\"pending\":\"40\"}]}}}"), "AE2 crafting JSON");
         check(new Ae2Snapshot(List.of(), null).toJson().equals("{\"jobs\":[],\"cpus\":null}"), "no CPUs seen yet");
-        invalid(() -> new Ae2Snapshot(java.util.Collections.nCopies(17, job), null));
-        invalid(() -> new Ae2Snapshot.Job("j", item(1), "1", "running", null, 5L));
-        invalid(() -> new Ae2Snapshot.Job("j", item(1), "1", "finished", null, null));
-        invalid(() -> new Ae2Snapshot.Job("j", item(1), "1", "paused", null, 5L));
+        invalid(() -> new Ae2Snapshot(java.util.Collections.nCopies(65, job), null));
+        invalid(() -> new Ae2Snapshot.Job("j", item(1), "1", "running", null, 5L, null, null));
+        invalid(() -> new Ae2Snapshot.Job("j", item(1), "1", "finished", null, null, null, null));
+        invalid(() -> new Ae2Snapshot.Job("j", item(1), "1", "paused", null, 5L, null, null));
+        invalid(() -> new Ae2Snapshot.Job("j", item(1), "1", "running", null, null, 1.5, null));
+        invalid(() -> new Ae2Snapshot.Job("j", item(1), "1", "finished", null, 5L, null, detail));
+        var withDetail = new Ae2Snapshot.Job("j3", item(1), "1", "running", null, null, 0.0, detail);
+        check(withDetail.toJson().endsWith(",\"detail\":" + detail.toJson() + "}"), "a world job's own items");
+        var many = new Ae2Snapshot.Detail(0, 0, 0, false, java.util.Collections.nCopies(64, detail.entries().get(0)));
+        invalid(() -> new Ae2Snapshot(java.util.Collections.nCopies(9,
+                new Ae2Snapshot.Job("j", item(1), "1", "running", null, null, null, many)), null));
         invalid(() -> new Ae2Snapshot.Cpu(1, "", 0, 0, item(1), null, 0, 0));
         invalid(() -> new Ae2Snapshot.Cpu(1, "", 0, 0, null, null, 1.5, 0));
         invalid(() -> new Ae2Snapshot.Detail(0, 65, 64, false, List.of()));

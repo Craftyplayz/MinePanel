@@ -146,7 +146,7 @@ Facts it relies on (AE2 19.2.17, read from the JAR with `javap`). Jobs run on th
 - While a `CraftingStatusMenu` is open: `cpuList` (`@GuiSync(8)`, record `CraftingCpuList` of `CraftingCpuListEntry(serial, storage, coProcessors, name, mode, currentJob, progress, elapsedTimeNanos)`) and `selectedCpuSerial`. These refresh about once a second.
 - While a `CraftingCPUScreen` is open: the incremental `CraftingStatusPacket`, merged into the screen's private `status` (`CraftingStatus`: elapsed nanos, remaining/start item counts, suspended, `CraftingStatusEntry(what, stored, active, pending)`).
 
-Nothing requests this data without a screen, and MinePanel sends nothing. Two mixins live in their own `minepanel.ae2.mixins.json`, listed in `neoforge.mods.toml` only and left out of Fabric JARs:
+Nothing requests this data without a screen, and MinePanel sends nothing. In singleplayer it also reads the integrated server (below). Two mixins live in their own `minepanel.ae2.mixins.json`, listed in `neoforge.mods.toml` only and left out of Fabric JARs:
 
 - `PendingCraftingJobsMixin` (HEAD of `jobStatus`) queues each notice.
 - `CraftingCPUScreenAccessor` reads `status`.
@@ -155,12 +155,13 @@ The config is `required: false` with `defaultRequire: 0`, and `Ae2MixinPlugin` a
 
 `AppliedEnergistics` (client thread, once per sample):
 
-- **Notices:** drains the notice queue (at most 256 waiting) into the last 16 jobs. A job keeps its client-clock start time and gets an end time and result. A notice for a job that was never seen starting has `startedAt` null.
+- **Notices:** drains the notice queue (at most 256 waiting) into the last 64 jobs. A job keeps its client-clock start time and gets an end time and result. A notice for a job that was never seen starting has `startedAt` null.
 - **Screens:** while the player's `containerMenu` is a `CraftingCPUMenu`, it copies the CPU list (only from a `CraftingStatusMenu`), the selected serial and the screen's `status`, stamped `seenAt`. `open` is true only for that sample.
 - **Amounts:** formatted with `AEKey.formatAmount(amount, AmountFormat.FULL)` so fluids read right.
 - **Items:** shown as `wrapForDisplayOrFilter()` stacks through the normal item extraction.
 - **Limits:** progress is clamped to 0–1 and rounded to 0.001. Up to 64 CPUs and 64 entries, busiest first.
-- **Session:** everything is in memory and cleared by `resetSession`.
+- **World scan (singleplayer):** at most once a second (one in flight, given up after 10 s), one `server.execute` task on the server thread walks `TickHandler.instance().getGridList()` → `grid.getCraftingService().getCpus()` (AdvancedAE adds its quantum computer CPUs there by mixin) and, for each busy CPU, reads `getJobStatus()` (`crafting`, `progress`/`totalItems`, `elapsedTimeNanos`). Its items are read as `CraftingStatus.create` does, from the CPU's logic (`CraftingCPUCluster.craftingLogic`, or a public `craftingLogic` field on addon CPUs; methods called by reflection so AdvancedAE's `AdvCraftingCPULogic` works too): `getAllItems(KeyCounter)`, then per key `getStored`, `getWaitingFor` (crafting) and `getPendingOutputs` (scheduled), plus `isJobSuspended`. Busiest first, 64 per job; the snapshot sends each running job's items as `detail` (an `Ae2Snapshot.Detail`) until 512 entries across jobs (`MAX_JOB_ENTRIES`), after which a job's `detail` is null. An unreadable logic gives null `detail`, never a failure. The job id is the crafting link's UUID (`CraftingCPUCluster.craftingLogic.getLastLink()`, or a public `getLastLink()` on addon CPUs by reflection), the same id the notices carry, so a player's job is listed once; a CPU without one gets an id from its identity and item. Nothing else is called. Back on the client thread, scanned jobs become or stay `running` with `progress`; a job a notice already ended is not revived. A running job missing from a scan requested after it started is marked `finished` (AE2 doesn't tell automation's cancels apart). A scan failure turns AE2 off like any other.
+- **Session:** everything is in memory and cleared by `resetSession` (which also drops a scan still in flight).
 
 ## Multiple Minecraft versions
 

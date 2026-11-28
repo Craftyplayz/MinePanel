@@ -4015,9 +4015,12 @@ function ae2(overrides = {}) {
   const pick = item({ itemId: "minecraft:diamond_pickaxe", name: "Diamond Pickaxe", count: 1, maxCount: 1 });
   const chip = item({ itemId: "ae2:logic_processor", name: "Logic Processor", count: 1 });
   return { jobs: [
-    { id: "job-1", item: chip, amount: "64", state: "running", startedAt: now - 90_000, endedAt: null },
-    { id: "job-2", item: pick, amount: "1", state: "finished", startedAt: now - 300_000, endedAt: now - 120_000 },
-    { id: "job-3", item: pick, amount: "2", state: "cancelled", startedAt: null, endedAt: now - 60_000 }],
+    { id: "job-1", item: chip, amount: "64", state: "running", startedAt: now - 90_000, endedAt: null,
+      progress: null, detail: null },
+    { id: "job-2", item: pick, amount: "1", state: "finished", startedAt: now - 300_000, endedAt: now - 120_000,
+      progress: null, detail: null },
+    { id: "job-3", item: pick, amount: "2", state: "cancelled", startedAt: null, endedAt: now - 60_000,
+      progress: null, detail: null }],
   cpus: { seenAt: now - 5_000, open: true, selected: 2, list: [
     { serial: 1, name: "", storage: 65536, coProcessors: 4, job: null, amount: null, progress: 0, elapsedMillis: 0 },
     { serial: 2, name: "Main CPU", storage: 1048576, coProcessors: 16, job: chip, amount: "64", progress: 0.25,
@@ -4035,13 +4038,18 @@ test("AE2 crafting is validated like the Java model", () => {
     "no CPUs until Crafting Status is opened");
   const [job] = valid.jobs;
   const cpu = valid.cpus.list[1];
-  for (const bad of [{ ...valid, jobs: Array.from({ length: 17 }, () => job) },
+  for (const bad of [{ ...valid, jobs: Array.from({ length: 65 }, () => job) },
+    { ...valid, jobs: [{ ...job, progress: 1.5 }] }, { ...valid, jobs: [{ ...job, progress: "50%" }] },
     { ...valid, jobs: [{ ...job, state: "paused" }] }, { ...valid, jobs: [{ ...job, endedAt: 5 }] },
     { ...valid, jobs: [{ ...job, state: "finished" }] }, { ...valid, jobs: [{ ...job, amount: "9".repeat(33) }] },
     { ...valid, jobs: [{ ...job, item: empty() }] },
     { ...valid, cpus: { ...valid.cpus, list: [{ ...cpu, progress: 1.5 }] } },
     { ...valid, cpus: { ...valid.cpus, list: [{ ...cpu, amount: null }] } },
     { ...valid, cpus: { ...valid.cpus, detail: { ...valid.cpus.detail, remaining: 65 } } },
+    { ...valid, jobs: [{ ...valid.jobs[1], detail: valid.cpus.detail }] },
+    { ...valid, jobs: [{ ...job, detail: { ...valid.cpus.detail, remaining: 65 } }] },
+    { ...valid, jobs: Array.from({ length: 9 }, () => ({ ...job,
+      detail: { ...valid.cpus.detail, entries: Array(64).fill(valid.cpus.detail.entries[0]) } })) },
     { ...valid, cpus: { ...valid.cpus, list: Array.from({ length: 65 }, () => cpu) } }, "none", undefined]) {
     assert.throws(() => h.apply(undefined, initial(snapshot({ ae2: bad }))), JSON.stringify(bad)?.slice(0, 200));
   }
@@ -4056,7 +4064,7 @@ test("the AE2 crafting panel shows jobs, CPUs and the selected CPU's items", asy
 
   h.sockets[0].message(update({ ae2: { jobs: [], cpus: null } }));
   assert.equal(h.get("#crafting-status").textContent, "No CPUs seen");
-  assert.equal(h.get("#crafting-message").textContent, "Jobs you start from an ME terminal appear here.");
+  assert.equal(h.get("#crafting-message").textContent, "Running crafting jobs appear here.");
   assert.match(h.get("#crafting-cpus-note").textContent, /Open Crafting Status/);
 
   h.sockets[0].message(update({ baseRevision: 7, revision: 8, ae2: ae2() }));
@@ -4071,12 +4079,32 @@ test("the AE2 crafting panel shows jobs, CPUs and the selected CPU's items", asy
   const cpus = rows("#crafting-cpus");
   assert.deepEqual(cpus[0].slice(0, 2), ["CPU 1", "Idle · 65,536 bytes · 4 co-processors"]);
   assert.deepEqual(cpus[1].slice(0, 2), ["Main CPU (selected)", "Logic Processor × 64 · 25% · 1m 30s"]);
-  assert.equal(h.get("#crafting-detail-count").textContent, "25%");
-  assert.deepEqual(rows("#crafting-detail")[0].slice(0, 2), ["Logic Processor", "crafting 8 · scheduled 40"]);
+  const block = () => h.get("#crafting-current").children;
+  const [selected] = block();
+  assert.equal(selected.children[0].textContent, "Selected CPU — 00:01:30", "on a server, the selected CPU's job");
+  assert.equal(selected.children[1].children[0].textContent, "25%");
+  const [cell] = selected.children[2].children;
+  assert.equal(cell.dataset.state, "crafting", "tinted like AE2's Crafting Status");
+  assert.deepEqual(cell.children[0].children.map(line => line.textContent), ["Crafting: 8", "Scheduled: 40"]);
 
   h.sockets[0].message(update({ baseRevision: 8, revision: 9, ae2: ae2({ cpus: { ...ae2().cpus, open: false, detail: null } }) }));
   assert.equal(h.get("#crafting-status").textContent, "Seen 5s ago", "as last seen once the screen closes");
-  assert.equal(h.get("#crafting-detail-progress").hidden, true);
+  assert.equal(block().length, 0);
+
+  const world = ae2({ cpus: null });
+  world.jobs[0] = { ...world.jobs[0], id: "automation", progress: 0.5 };
+  h.sockets[0].message(update({ baseRevision: 9, revision: 10, ae2: world }));
+  assert.equal(rows("#crafting-jobs")[0][1], "Crafting · 50% · 1m 30s", "progress read from the singleplayer world");
+
+  // In singleplayer every running job has its own items: one block each on top, the rest listed below.
+  const items = { elapsedMillis: 64_000, remaining: 30, total: 100, suspended: true, entries: ae2().cpus.detail.entries };
+  world.jobs = [{ ...world.jobs[0], detail: items }, { ...world.jobs[0], id: "second", amount: "8", detail: items },
+    world.jobs[1]];
+  h.sockets[0].message(update({ baseRevision: 10, revision: 11, ae2: world }));
+  assert.deepEqual(block().map(job => job.children[0].textContent),
+    ["Logic Processor × 64 — 00:01:04", "Logic Processor × 8 — 00:01:04"]);
+  assert.equal(block()[0].children[1].children[0].textContent, "70% · paused");
+  assert.deepEqual(rows("#crafting-jobs").map(([name]) => name), ["Diamond Pickaxe × 1"], "only jobs without a block");
 });
 
 // ------------------------------------------------------------------------------------------------ Ender Storage
@@ -4117,6 +4145,12 @@ test("Ender Storage chests are validated like the Java model", () => {
     "none", undefined]) {
     assert.throws(() => h.apply(undefined, initial(snapshot({ enderStorage: bad }))), JSON.stringify(bad)?.slice(0, 200));
   }
+  // A logged Ender Storage chest item carries its frequency's contents, as Java sends it.
+  const chestItem = item({ itemId: "enderstorage:ender_chest", name: "Ender Chest", count: 1,
+    contents: [item({ itemId: "minecraft:diamond", name: "Diamond", count: 3 })] });
+  const withChest = { ...valid, shown: [{ ...shown, log: [{ ...change, item: chestItem }] }] };
+  assert.equal(h.apply(undefined, initial(snapshot({ enderStorage: withChest }))).enderStorage.shown[0].log[0]
+    .item.contents.length, 1);
 });
 
 test("the Ender Storage panel lists chests with their colours, searches, and shows the chest and its changes", async () => {

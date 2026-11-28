@@ -443,7 +443,7 @@ Every action is an object with `"do"` and its parameters.
 | `backpacks2` | Backpacks 2: the same, with its own selection | 4 × 4 | 0, 51, 6, 8 |
 | `backpacks3` | Backpacks 3: the same, with its own selection | 4 × 4 | 6, 51, 6, 8 |
 | `backpacks4` | Backpacks 4: the same, with its own selection | 4 × 4 | 0, 59, 6, 8 |
-| `crafting` | AE2 crafting: your Applied Energistics 2 crafting jobs and crafting CPUs (off by default; NeoForge 1.21.1 with AE2 only) | 3 × 3 | 6, 59, 6, 8 |
+| `crafting` | AE2 crafting: Applied Energistics 2 crafting jobs and crafting CPUs (off by default; NeoForge 1.21.1 with AE2 only) | 3 × 3 | 6, 59, 6, 8 |
 | `enderStorage` | Ender Storage: a searchable list of Ender Storage chests with their colour codes, and the selected one's slots and change log (off by default; NeoForge 1.21.1 with Ender Storage only) | 4 × 4 | 0, 67, 6, 10 |
 | `enderStorage2` | Ender Storage 2: the same, with its own selection | 4 × 4 | 6, 67, 6, 10 |
 | `enderStorage3` | Ender Storage 3: the same, with its own selection | 4 × 4 | 0, 77, 6, 10 |

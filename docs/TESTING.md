@@ -355,9 +355,18 @@ The **AE2 crafting** panel (`crafting`) and the `ae2` snapshot field, from AE2's
 - AdvancedAE quantum computers in the list
 - that nothing changes without AE2 installed
 
+**World scan (2026-10-22):** in singleplayer every running job in the world is read from the server once a second, with `progress` on jobs and up to 64 jobs.
+- Tested: `InventorySnapshotTest` (job `progress` in the JSON, 65 jobs and progress 1.5 rejected); dashboard tests (`validateAe2` rejects 65 jobs and bad `progress`; a job's own `progress` shows as its percent); `./gradlew releaseBuild check` passed on all three nodes.
+- Before the change, a live read of the dashboard in ATM10 To the Sky (AE2 19.2.17, AdvancedAE 1.6.10) showed a finished job with no start notice and an empty CPU list, as the old notice-only design expected.
+- Every running job's own grid (job `detail` from `getAllItems`/`getStored`/`getWaitingFor`/`getPendingOutputs` in the world scan): `InventorySnapshotTest` checks the JSON, a detail on an ended job and more than 512 entries rejected; dashboard tests check the validator (same cases), one block per running job with its title, timer, percent and **paused**, the selected CPU as the fallback, and that jobs with a block leave the **Crafting jobs** list. Not run in game.
+- Selected CPU grid (AE2 Crafting Status look): dashboard test checks the cell state, its Available/Crafting/Scheduled lines and the HH:MM:SS heading; a headless Edge render of sample cells was checked by eye. Not seen with real icons in game.
+- Not run in game: the scan itself, automation jobs appearing, AdvancedAE quantum computer jobs, the finished/cancelled race with notices, and many grids.
+
 ## Ender Storage panels (2026-10-22)
 
 The **Ender Storage** panels (`enderStorage` to `enderStorage4`), the `enderStorage` snapshot field with a per-chest change log, Ender Storage's chest in the inventory's ender chest slot, and pouch item windows (NeoForge 1.21.1).
+
+**Fix (2026-10-22):** a chest's change log holding Ender Storage chest items (which carry their frequency's contents) was rejected by `validateEnderStorage` (log items were validated as nested, without contents), so the dashboard never connected. Found from a live message in ATM10 To the Sky; that message passes after the fix, and a dashboard test covers it.
 
 **Tested:**
 - `./gradlew releaseBuild` passes on all three nodes. `:1.21.1-neoforge` compiles `enderstorage/EnderStorageMod` against Ender Storage 2.13.0.191 and CodeChickenLib 4.6.1.529 (`maven.modrinth`), and `litematicaIsolation` covers `codechicken.`.

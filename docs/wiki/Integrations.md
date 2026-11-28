@@ -149,7 +149,7 @@ Each time MinePanel sees a chest's contents change, it adds a line to that chest
 
 ## Applied Energistics 2
 
-With **Applied Energistics 2** (AE2) installed, the [AE2 crafting](Panels.md#ae2-crafting) panel shows your autocrafting jobs and the network's crafting CPUs.
+With **Applied Energistics 2** (AE2) installed, the [AE2 crafting](Panels.md#ae2-crafting) panel shows autocrafting jobs and the network's crafting CPUs. In singleplayer that's every job in the world, automation's too.
 
 > New and not tested in game yet.
 
@@ -160,8 +160,10 @@ With **Applied Energistics 2** (AE2) installed, the [AE2 crafting](Panels.md#ae2
 
 ### Where the data comes from
 
-AE2 runs crafting on the server and tells your game only a little, so MinePanel shows only that:
+AE2 runs crafting on the server. What MinePanel can see depends on where you play:
 
-- **Your jobs:** AE2 tells you when a job you started begins, finishes or is cancelled. MinePanel lists these as they happen, in singleplayer and on servers. It doesn't see jobs started by other players.
+- **Singleplayer:** once a second MinePanel reads every crafting CPU in the world (also AdvancedAE quantum computers), without any screen open. So it lists every running job, including ones started by automation (ME Requester, level emitters, interfaces) and ones that were already running when you joined. It shows how far along each one is and, like AE2's Crafting Status screen, each item the job is crafting, has scheduled or has available.
+- **Your jobs, everywhere:** AE2 tells you when a job you started begins, finishes or is cancelled. On servers these are the only jobs MinePanel sees; it doesn't see jobs started by other players or by automation.
+- A job that leaves its CPU without such a notice (an automation job, for example) shows as **Done**, even if it was cancelled: AE2 doesn't say which.
 - **Crafting CPUs:** AE2 sends the CPU list and the selected CPU's items only while its **Crafting Status** screen is open. MinePanel shows them live while it's open, and as last seen after you close it.
 - Jobs are kept in memory only, not saved. MinePanel never sends anything to the server and never changes your network.

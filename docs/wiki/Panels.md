@@ -247,16 +247,18 @@ Each panel has its own setting. The choice is saved per [profile](Customizing.md
 
 ## AE2 crafting
 
-Your [Applied Energistics 2](Integrations.md#applied-energistics-2) autocrafting: the jobs you start and the network's crafting CPUs. Only on **Minecraft 1.21.1**; it shows anything only on NeoForge with AE2 installed (otherwise it says *Needs Applied Energistics 2.*).
+Your [Applied Energistics 2](Integrations.md#applied-energistics-2) autocrafting: crafting jobs and the network's crafting CPUs. From top to bottom it shows the running jobs, **Crafting CPUs** and **Crafting jobs**. Only on **Minecraft 1.21.1**; it shows anything only on NeoForge with AE2 installed (otherwise it says *Needs Applied Energistics 2.*).
 
-- **Your jobs** lists the crafting jobs you start, running ones first, then the most recently ended. Each row shows the item and amount, and:
-  - **Crafting**, with how far along it is (when the CPU crafting it is known) and how long it has been running.
+- **Running jobs** (at the top): in singleplayer, every job running in the world gets its own block, laid out like AE2's Crafting Status screen. The heading shows the item, amount and how long it has been running (**Printed Engineering Circuit × 1,000 — 00:01:04**). Below it are the percent done (with **paused** if the job is suspended) and a grid with one cell per item. Each cell shows the item's icon and how many are **Available**, **Crafting** and **Scheduled**. A cell is green while that item is crafting, amber while it's only scheduled, and plain when it's only available. The busiest items come first, up to 64 per job (512 across all jobs; a job past that is listed under **Crafting jobs** instead). They update once a second, without any screen open.
+- On servers MinePanel can't read the world, so the top shows one block, **Selected CPU**: the CPU picked in AE2's Crafting Status screen, as that screen last showed it.
+- **Crafting jobs** lists the other jobs (on servers also the running ones), running ones first, then the most recently ended. Each row shows the item and amount, and:
+  - **Crafting**, with how far along it is and how long it has been running (on servers the percent shows only when the CPU crafting it is known).
   - **Done**, how long ago, and how long it took.
   - **Cancelled**, and how long ago.
-- Jobs show from the moment you start them, without any screen open. MinePanel keeps your last 16 jobs until you leave the world. Jobs that were already running when you joined appear when they end.
+- In singleplayer it lists every job running in the world, automation's too, updated once a second. On servers it lists only the jobs you start, from the moment you start them; jobs that were already running when you joined appear when they end. No screen needs to be open. MinePanel keeps the last 64 jobs until you leave the world.
+- With no jobs yet, it says *Running crafting jobs appear here.*
 - **Crafting CPUs** lists every crafting CPU on the network. A busy CPU shows the item, amount, percent done and time running, with a progress bar. An idle one shows **Idle**, its storage in bytes and its co-processors.
-- **Selected CPU** shows the CPU picked in AE2's Crafting Status screen: overall percent done (with **paused** if the job is suspended) and, for each item, how many are **crafting**, **scheduled** and **stored**. The busiest items come first, up to 64.
-- The CPUs and the selected CPU come from AE2's **Crafting Status** screen. Open it in game (from an ME terminal, also a wireless one) to fill them in. While it's open the title bar says **Live**. After you close it, the panel keeps what it last saw and the title bar says how long ago (**Seen 2m ago**).
+- The CPU list and the **Selected CPU** block come from AE2's **Crafting Status** screen. Open it in game (from an ME terminal, also a wireless one) to fill them in. While it's open the title bar says **Live**. After you close it, the panel keeps what it last saw and the title bar says how long ago (**Seen 2m ago**).
 - Until you open Crafting Status, the panel says *Open Crafting Status in an ME terminal to see your crafting CPUs here.*
 - Nothing here changes your AE2 network: you can only look.
 

@@ -5,27 +5,39 @@ import java.util.Objects;
 
 /**
  * Applied Energistics 2 autocrafting as the client sees it. {@code jobs} are the player's own crafting jobs from AE2's
- * started/finished/cancelled notices (it sends nothing in between), most recently changed first. {@code cpus} is the
- * crafting CPU list from AE2's Crafting Status screen: live while that screen is open, as last seen after, and null
- * until it has been opened this session. Amounts are AE2's own text ("1,024", "16 B") so fluids read right.
+ * started/finished/cancelled notices (it sends nothing in between) and, in singleplayer, every job running on any
+ * crafting CPU in the world (automation's too), most recently changed first. {@code cpus} is the crafting CPU list from
+ * AE2's Crafting Status screen: live while that screen is open, as last seen after, and null until it has been opened
+ * this session. Amounts are AE2's own text ("1,024", "16 B") so fluids read right.
  */
 public record Ae2Snapshot(List<Job> jobs, Cpus cpus) {
-    public static final int MAX_JOBS = 16;
+    public static final int MAX_JOBS = 64;
     public static final int MAX_CPUS = 64;
     public static final int MAX_ENTRIES = 64;
+    /** Item entries across every job's {@code detail}, so a busy world can't make the snapshot huge. */
+    public static final int MAX_JOB_ENTRIES = 512;
     private static final List<String> STATES = List.of("running", "finished", "cancelled");
 
     public Ae2Snapshot {
         jobs = List.copyOf(jobs);
         if (jobs.size() > MAX_JOBS) throw new IllegalArgumentException("too many crafting jobs");
+        if (jobs.stream().mapToInt(job -> job.detail() == null ? 0 : job.detail().entries().size()).sum() > MAX_JOB_ENTRIES) {
+            throw new IllegalArgumentException("too many crafting job entries");
+        }
     }
 
-    /** {@code startedAt} is null for a job that started before MinePanel saw it; {@code endedAt} null while running. */
-    public record Job(String id, ItemSnapshot item, String amount, String state, Long startedAt, Long endedAt) {
+    /**
+     * {@code startedAt} is null for a job that started before MinePanel saw it; {@code endedAt} null while running.
+     * {@code progress} (0 to 1) and {@code detail} (its CPU's items) are known only for running jobs read from the
+     * singleplayer world, else null.
+     */
+    public record Job(String id, ItemSnapshot item, String amount, String state, Long startedAt, Long endedAt,
+                      Double progress, Detail detail) {
         public Job {
             Objects.requireNonNull(item, "item");
             if (id.isEmpty() || id.length() > 64 || !validAmount(amount) || !STATES.contains(state)
-                    || "running".equals(state) != (endedAt == null)) {
+                    || "running".equals(state) != (endedAt == null)
+                    || progress != null && !(progress >= 0 && progress <= 1) || detail != null && endedAt != null) {
                 throw new IllegalArgumentException("invalid crafting job");
             }
         }
@@ -33,7 +45,8 @@ public record Ae2Snapshot(List<Job> jobs, Cpus cpus) {
         String toJson() {
             return "{\"id\":" + PlayerSnapshot.string(id) + ",\"item\":" + item.toJson() + ",\"amount\":"
                     + PlayerSnapshot.string(amount) + ",\"state\":" + PlayerSnapshot.string(state) + ",\"startedAt\":"
-                    + startedAt + ",\"endedAt\":" + endedAt + "}";
+                    + startedAt + ",\"endedAt\":" + endedAt + ",\"progress\":" + progress + ",\"detail\":"
+                    + (detail == null ? "null" : detail.toJson()) + "}";
         }
     }
 

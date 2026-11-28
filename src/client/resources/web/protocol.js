@@ -568,7 +568,8 @@ function validateEnderStorage(ender) {
       && Array.isArray(entry.log) && entry.log.length <= MAX_ENDER_LOG);
     const log = entry.log.map(change => {
       requireValid(object(change) && integer(change.at) && Number.isSafeInteger(change.delta) && change.delta !== 0);
-      return { at: change.at, delta: change.delta, item: validateItem(change.item, true) };
+      // A logged Ender Storage chest or backpack item carries its own contents, like a carried one.
+      return { at: change.at, delta: change.delta, item: validateItem(change.item) };
     });
     return { key: entry.key, owner: entry.owner, seenAt: entry.seenAt, contentsUnknown: entry.contentsUnknown,
       contents: entry.contents.map(item => validateItem(item, true)), log };
@@ -580,20 +581,36 @@ const AE2_JOB_STATES = ["running", "finished", "cancelled"];
 const ae2Amount = value => typeof value === "string" && value.length <= 32 && validUnicode(value);
 const ae2Time = value => value === null || integer(value);
 
+/** One CPU's job as AE2's Crafting Status shows it: item counts left and at the start, and per item amounts. */
+function validateAe2Detail(value) {
+  if (value === null) return null;
+  requireValid(object(value) && integer(value.elapsedMillis) && integer(value.remaining) && integer(value.total)
+    && value.remaining <= value.total && typeof value.suspended === "boolean" && Array.isArray(value.entries)
+    && value.entries.length <= 64);
+  return { elapsedMillis: value.elapsedMillis, remaining: value.remaining, total: value.total,
+    suspended: value.suspended, entries: value.entries.map(entry => {
+      requireValid(object(entry) && ["stored", "active", "pending"].every(key => ae2Amount(entry[key])));
+      return { item: filledItem(entry.item), stored: entry.stored, active: entry.active, pending: entry.pending };
+    }) };
+}
+
 /** AE2 crafting jobs and CPUs (null without AE2; cpus null until Crafting Status is opened); mirrors Ae2Snapshot. */
 function validateAe2(ae2) {
   if (ae2 === null) return null;
-  requireValid(object(ae2) && Array.isArray(ae2.jobs) && ae2.jobs.length <= 16 && (ae2.cpus === null || object(ae2.cpus)));
+  requireValid(object(ae2) && Array.isArray(ae2.jobs) && ae2.jobs.length <= 64 && (ae2.cpus === null || object(ae2.cpus)));
   const jobs = ae2.jobs.map(job => {
     requireValid(object(job) && validText(job.id, 64) && ae2Amount(job.amount) && AE2_JOB_STATES.includes(job.state)
-      && ae2Time(job.startedAt) && ae2Time(job.endedAt) && (job.state === "running") === (job.endedAt === null));
+      && ae2Time(job.startedAt) && ae2Time(job.endedAt) && (job.state === "running") === (job.endedAt === null)
+      && (job.progress === null || finite(job.progress) && job.progress >= 0 && job.progress <= 1)
+      && (job.detail === null || job.state === "running"));
     return { id: job.id, item: filledItem(job.item), amount: job.amount, state: job.state, startedAt: job.startedAt,
-      endedAt: job.endedAt };
+      endedAt: job.endedAt, progress: job.progress, detail: validateAe2Detail(job.detail) };
   });
+  requireValid(jobs.reduce((sum, job) => sum + (job.detail?.entries.length ?? 0), 0) <= 512);
   if (ae2.cpus === null) return { jobs, cpus: null };
   const cpus = ae2.cpus;
   requireValid(integer(cpus.seenAt) && typeof cpus.open === "boolean" && Number.isSafeInteger(cpus.selected)
-    && Array.isArray(cpus.list) && cpus.list.length <= 64 && (cpus.detail === null || object(cpus.detail)));
+    && Array.isArray(cpus.list) && cpus.list.length <= 64);
   const list = cpus.list.map(cpu => {
     requireValid(object(cpu) && Number.isSafeInteger(cpu.serial) && typeof cpu.name === "string" && cpu.name.length <= 256
       && validUnicode(cpu.name) && integer(cpu.storage) && integer(cpu.coProcessors)
@@ -603,19 +620,8 @@ function validateAe2(ae2) {
       job: cpu.job === null ? null : filledItem(cpu.job), amount: cpu.amount, progress: cpu.progress,
       elapsedMillis: cpu.elapsedMillis };
   });
-  let detail = null;
-  if (cpus.detail !== null) {
-    const value = cpus.detail;
-    requireValid(integer(value.elapsedMillis) && integer(value.remaining) && integer(value.total)
-      && value.remaining <= value.total && typeof value.suspended === "boolean" && Array.isArray(value.entries)
-      && value.entries.length <= 64);
-    detail = { elapsedMillis: value.elapsedMillis, remaining: value.remaining, total: value.total,
-      suspended: value.suspended, entries: value.entries.map(entry => {
-        requireValid(object(entry) && ["stored", "active", "pending"].every(key => ae2Amount(entry[key])));
-        return { item: filledItem(entry.item), stored: entry.stored, active: entry.active, pending: entry.pending };
-      }) };
-  }
-  return { jobs, cpus: { seenAt: cpus.seenAt, open: cpus.open, selected: cpus.selected, list, detail } };
+  return { jobs, cpus: { seenAt: cpus.seenAt, open: cpus.open, selected: cpus.selected, list,
+    detail: validateAe2Detail(cpus.detail) } };
 }
 
 /** Validates the detail fields: required while in a world (advancements and ender chest may be null), else null. */

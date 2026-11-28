@@ -6,3 +6,4 @@ run/
 .vscode/
 versions/*/build/
 .eclipse/
+bin/

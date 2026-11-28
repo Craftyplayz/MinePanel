@@ -3943,14 +3943,13 @@ function renderEnderLog(panel, log, now) {
 
 // ------------------------------------------------------------------------------------------------- AE2 crafting
 
-// The AE2 crafting panel: the player's own jobs (AE2 only tells the client when they start and end) and the crafting
-// CPUs as the Crafting Status screen last showed them, live while it is open in game.
+// The AE2 crafting panel: on top, every running job with its CPU's items (in singleplayer every job in the world; on
+// servers the CPU selected in Crafting Status), then the crafting CPUs, then the other jobs, newest first.
 const craftingParts = { status: $("#crafting-status"), message: $("#crafting-message"),
-  jobsTitle: $("#crafting-jobs-title"), cpusTitle: $("#crafting-cpus-title"), cpusNote: $("#crafting-cpus-note"),
-  detailTitle: $("#crafting-detail-title"), progress: $("#crafting-detail-progress"),
-  count: $("#crafting-detail-count"), bar: $("#crafting-detail-bar"), fill: $("#crafting-detail-fill") };
-const craftingLists = ["jobs", "cpus", "detail"].map(name =>
+  jobsTitle: $("#crafting-jobs-title"), cpusTitle: $("#crafting-cpus-title"), cpusNote: $("#crafting-cpus-note") };
+const craftingLists = ["jobs", "cpus"].map(name =>
   ({ container: $(`#crafting-${name}`), nodes: new Map(), key: "" }));
+const craftingCurrent = { container: $("#crafting-current"), nodes: new Map(), key: "" };
 const percent = fraction => Math.floor(fraction * 100);
 
 /** Draws rows of { id, item, name, meta, progress (0 to 1 or null) }, reusing each id's row and icon. */
@@ -3987,13 +3986,13 @@ function renderCraftingRows(list, entries) {
   }
 }
 
-function craftingJobMeta(job, cpu, now) {
+function craftingJobMeta(job, progress, now) {
   if (job.state === "cancelled") return `Cancelled · ${formatAgo(now - job.endedAt)}`;
   if (job.state === "finished") {
     return `Done · ${formatAgo(now - job.endedAt)}`
       + (job.startedAt === null ? "" : ` · took ${formatDuration((job.endedAt - job.startedAt) / 1000)}`);
   }
-  return ["Crafting", cpu ? `${percent(cpu.progress)}%` : null,
+  return ["Crafting", progress === null ? null : `${percent(progress)}%`,
     job.startedAt === null ? null : formatDuration((now - job.startedAt) / 1000)].filter(Boolean).join(" · ");
 }
 
@@ -4003,18 +4002,21 @@ function renderCrafting(player, now = Date.now()) {
   writeText(craftingParts.status, !ae2 ? "Unavailable" : !cpus ? "No CPUs seen"
     : cpus.open ? "Live" : `Seen ${formatAgo(now - cpus.seenAt)}`);
   writeText(craftingParts.message, !player?.available ? "Join a world to see your crafting jobs."
-    : !ae2 ? "Needs Applied Energistics 2." : ae2.jobs.length ? "" : "Jobs you start from an ME terminal appear here.");
+    : !ae2 ? "Needs Applied Energistics 2." : ae2.jobs.length ? "" : "Running crafting jobs appear here.");
 
-  // Running jobs first, then the most recently ended. A running job's progress comes from the CPU crafting it.
+  // Running jobs first, then the most recently ended. Progress is read from the world (singleplayer), else from the
+  // CPU crafting the same item and amount in the Crafting Status list.
   const busy = cpus?.list.filter(cpu => cpu.job) ?? [];
   const jobs = (ae2?.jobs ?? []).slice().sort((a, b) => (b.state === "running") - (a.state === "running")
     || (b.endedAt ?? b.startedAt ?? 0) - (a.endedAt ?? a.startedAt ?? 0));
-  setHidden(craftingParts.jobsTitle, jobs.length === 0);
-  renderCraftingRows(craftingLists[0], jobs.map(job => {
+  const listed = jobs.filter(job => !job.detail);
+  setHidden(craftingParts.jobsTitle, listed.length === 0);
+  renderCraftingRows(craftingLists[0], listed.map(job => {
     const cpu = job.state === "running"
       ? busy.find(candidate => candidate.job.itemId === job.item.itemId && candidate.amount === job.amount) : null;
+    const progress = job.progress ?? cpu?.progress ?? null;
     return { id: job.id, item: job.item, name: `${job.item.name} × ${job.amount}`,
-      meta: craftingJobMeta(job, cpu, now), progress: cpu ? cpu.progress : null };
+      meta: craftingJobMeta(job, progress, now), progress };
   }));
 
   setHidden(craftingParts.cpusTitle, !ae2);
@@ -4028,19 +4030,90 @@ function renderCrafting(player, now = Date.now()) {
       : `Idle · ${formatCount(cpu.storage)} bytes · ${cpu.coProcessors} co-processors`,
     progress: cpu.job ? cpu.progress : null })));
 
-  const detail = cpus?.detail ?? null;
-  setHidden(craftingParts.detailTitle, !detail);
-  setHidden(craftingParts.progress, !detail);
-  if (detail) {
-    const done = percent((detail.total - detail.remaining) / detail.total);
-    writeText(craftingParts.count, `${done}%${detail.suspended ? " · paused" : ""}`);
-    craftingParts.fill.style.width = `${done}%`;
-    craftingParts.bar.setAttribute("aria-valuenow", String(done));
+  const current = jobs.filter(job => job.detail)
+    .map(job => ({ id: job.id, title: `${job.item.name} × ${job.amount}`, detail: job.detail }));
+  // Without world reads (on a server), the job of the CPU selected in Crafting Status.
+  if (!current.length && cpus?.detail) current.push({ id: "selected", title: "Selected CPU", detail: cpus.detail });
+  renderCraftingJobs(current);
+}
+
+/** One block per job: its title and AE2 timer, percent done and its items' grid, reusing each id's block. */
+function renderCraftingJobs(entries) {
+  const nodes = new Map();
+  const blocks = entries.map(({ id, title, detail }) => {
+    let node = craftingCurrent.nodes.get(id);
+    if (!node) {
+      const block = create("section", "crafting-job");
+      const heading = create("h3", "crafting-heading");
+      const progress = create("div", "build-progress");
+      const count = create("strong");
+      const bar = create("div", "build-bar");
+      bar.setAttribute("role", "progressbar");
+      bar.setAttribute("aria-valuemin", "0");
+      bar.setAttribute("aria-valuemax", "100");
+      const fill = create("span", "crafting-fill");
+      bar.appendChild(fill);
+      progress.appendChild(count);
+      progress.appendChild(bar);
+      const grid = create("div", "crafting-grid");
+      for (const part of [heading, progress, grid]) block.appendChild(part);
+      node = { block, heading, count, bar, fill, cells: { container: grid, nodes: new Map(), key: "" } };
+    }
+    nodes.set(id, node);
+    const done = detail.total > 0 ? percent((detail.total - detail.remaining) / detail.total) : 0;
+    writeText(node.heading, `${title} — ${craftingElapsed(detail.elapsedMillis)}`);
+    writeText(node.count, `${done}%${detail.suspended ? " · paused" : ""}`);
+    node.fill.style.width = `${done}%`;
+    node.bar.setAttribute("aria-valuenow", String(done));
+    node.bar.setAttribute("aria-label", title);
+    renderCraftingCells(node.cells, detail.entries);
+    return node.block;
+  });
+  craftingCurrent.nodes = nodes;
+  const key = entries.map(entry => entry.id).join(",");
+  if (key !== craftingCurrent.key) {
+    craftingCurrent.key = key;
+    craftingCurrent.container.replaceChildren(...blocks);
   }
-  renderCraftingRows(craftingLists[2], (detail?.entries ?? []).map((entry, index) => ({
-    id: String(index), item: entry.item, name: entry.item.name,
-    meta: [entry.active && `crafting ${entry.active}`, entry.pending && `scheduled ${entry.pending}`,
-      entry.stored && `stored ${entry.stored}`].filter(Boolean).join(" · "), progress: null })));
+}
+
+/** AE2's Crafting Status timer, HH:MM:SS. */
+function craftingElapsed(millis) {
+  const seconds = Math.floor(millis / 1000);
+  return [Math.floor(seconds / 3600), Math.floor(seconds / 60) % 60, seconds % 60]
+    .map(part => String(part).padStart(2, "0")).join(":");
+}
+
+/** The selected CPU's items as AE2's Crafting Status grid: counts on the left, icon on the right, tinted by state. */
+function renderCraftingCells(list, entries) {
+  const nodes = new Map();
+  const cells = entries.map((entry, index) => {
+    const id = String(index);
+    let node = list.nodes.get(id);
+    if (!node) {
+      const cell = create("div", "crafting-cell");
+      const lines = create("div", "crafting-cell-lines");
+      cell.appendChild(lines);
+      node = { cell, lines, slot: createSlot(cell), key: "" };
+    }
+    nodes.set(id, node);
+    node.cell.dataset.state = entry.active ? "crafting" : entry.pending ? "scheduled" : "available";
+    renderSlot(node.slot, entry.item, false);
+    const lines = [["Available", entry.stored], ["Crafting", entry.active], ["Scheduled", entry.pending]]
+      .filter(([, amount]) => amount).map(([label, amount]) => `${label}: ${amount}`);
+    const key = lines.join("\n");
+    if (key !== node.key) {
+      node.key = key;
+      node.lines.replaceChildren(...lines.map(line => create("span", "", line)));
+    }
+    return node.cell;
+  });
+  list.nodes = nodes;
+  const key = String(cells.length);
+  if (key !== list.key) {
+    list.key = key;
+    list.container.replaceChildren(...cells);
+  }
 }
 
 // ------------------------------------------------------------------------------------------------- Wiring
